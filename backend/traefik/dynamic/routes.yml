@@ -1,0 +1,107 @@
+http:
+  routers:
+    devices:
+      rule: "PathPrefix(`/api/devices`)|| PathPrefix(`/api/user-devices`)"
+      entryPoints: ["web"]
+      middlewares: ["strip-api", "jwt-auth"]
+      service: devicems
+
+    users:
+      rule: "PathPrefix(`/api/users`)"
+      entryPoints: ["web"]
+      middlewares: ["strip-api", "jwt-auth"]
+      service: userms
+
+    auth-router:
+      rule: "PathPrefix(`/api/auth`)"
+      entryPoints: [ "web" ]
+      middlewares: [ "strip-api"]
+      service: authms
+
+    websocket-router:
+      rule: "PathPrefix(`/ws`)"
+      entryPoints: [ "web" ]
+      service: websocketms
+
+    monitoring:
+      rule: "PathPrefix(`/api/monitoring`) || PathPrefix(`/api/consumption`) || PathPrefix(`/api/measurements`)"
+      entryPoints: [ "web" ]
+      middlewares: [ "strip-api", "jwt-auth" ]
+      service: monitoringms
+
+    frontend:
+      rule: "PathPrefix(`/`)"
+      entryPoints: [ "web" ]
+      service: frontend
+
+    auth-swagger:
+      rule: "Host(`authms.localhost`) && PathPrefix(`/swagger-ui`)"
+      service: authms
+      entryPoints:
+        - web
+
+    auth-apidocs:
+      rule: "Host(`authms.localhost`) && PathPrefix(`/v3/api-docs`)"
+      service: authms
+      entryPoints:
+        - web
+    device-swagger:
+      rule: "Host(`devicems.localhost`) && PathPrefix(`/swagger-ui`)"
+      entryPoints: [ "web" ]
+      service: devicems
+
+    device-apidocs:
+      rule: "Host(`devicems.localhost`) && PathPrefix(`/v3/api-docs`)"
+      entryPoints: [ "web" ]
+      service: devicems
+
+    user-swagger:
+      rule: "Host(`userms.localhost`) && PathPrefix(`/swagger-ui`)"
+      entryPoints: ["web"]
+      service: userms
+
+    user-apidocs:
+      rule: "Host(`userms.localhost`) && PathPrefix(`/v3/api-docs`)"
+      entryPoints: ["web"]
+      service: userms
+
+  middlewares:
+    strip-api:
+      stripPrefix:
+        prefixes: ["/api"]
+
+    jwt-auth:
+      forwardAuth:
+        address: "http://auth-service:8083/auth/validate"
+        trustForwardHeader: true
+
+  services:
+    devicems:
+      loadBalancer:
+        servers:
+          - url: "http://device-service:8082"
+
+    userms:
+      loadBalancer:
+        servers:
+          - url: "http://user-service:8081"
+
+    authms:
+      loadBalancer:
+        servers:
+          - url: "http://auth-service:8083"
+
+    monitoringms:
+      loadBalancer:
+        servers:
+          - url: "http://monitoring-service:8084"
+
+    websocketms:
+      loadBalancer:
+        servers:
+          - url: "http://websocket-service:8085"
+
+    frontend:
+      loadBalancer:
+        servers:
+          - url: "http://frontend:80"

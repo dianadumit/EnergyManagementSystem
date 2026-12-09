@@ -1,0 +1,64 @@
+version: "3.9"
+
+services:
+  monitoring-service:
+    image: monitoring-ms:latest
+    deploy:
+      replicas: 3
+    configs:
+      - source: monitoring_entry
+        target: /app/entrypoint.sh
+        mode: 0755
+    entrypoint: [ "/app/entrypoint.sh" ]
+    depends_on:
+      - monitoring-db
+      - rabbitmq
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://monitoring-db:5432/monitoringdb
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      SERVER_PORT: 8084
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:?Set RABBITMQ_USER in .env}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
+      INGEST_QUEUE: ingest.user.${USER_ID}
+      DEVICE_SYNC_QUEUE: sync.user.${USER_ID}.device
+    networks:
+      - ems-network
+
+
+  device-simulator:
+    image: device-simulator:latest
+    deploy:
+      replicas: 3
+    volumes:
+      - ./DeviceSimulator/config:/config
+    networks:
+      - ems-network
+
+  monitoring-db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: monitoringdb
+      TZ: Europe/Bucharest
+    ports:
+      - "5436:5432"
+    volumes:
+      - monitoring_data:/var/lib/postgresql/data
+    networks:
+      - ems-network
+
+volumes:
+  monitoring_data:
+    name: ems_monitoring_data
+
+configs:
+  monitoring_entry:
+    file: ./MonitoringMS/entrypoint.sh
+
+networks:
+  ems-network:
+    external: true

@@ -1,0 +1,23 @@
+# Secrets (use backend/.env.example as a template)
+.env
+.env.*
+!.env.example
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# Build output
+target/
+build/
+node_modules/
+__pycache__/
+
+# Logs
+backend/traefik/logs/*
+!backend/traefik/logs/.gitkeep
+
+# OS
+.DS_Store
+Thumbs.db
