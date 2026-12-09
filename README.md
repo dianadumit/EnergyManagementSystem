@@ -71,69 +71,82 @@ A Traefik API gateway sits in front of them, and the whole system runs with a si
 ### Deployment diagram
 
 Everything runs as Docker containers on one host, in the `ems-network` bridge network.
-Each box shows the container name and the port it listens on inside the network.
-`host:` marks ports that are also published on the host machine.
+Each box shows the container name and the port it listens on inside that network.
 
 ```mermaid
-flowchart TB
-    Browser(["🌐 Browser<br/>http://localhost"])
+flowchart LR
+    Browser(["Browser<br/>localhost:80"])
 
-    subgraph Host["🖥️ Docker host"]
-        direction TB
+    subgraph host["Docker host · network ems-network"]
+        direction LR
 
-        subgraph Net["Docker network: ems-network (bridge)"]
+        Traefik["<b>traefik</b><br/>API gateway<br/>:80 · dashboard :8080"]
+        Frontend["<b>frontend</b><br/>NGINX + React<br/>:80"]
+
+        subgraph services["Spring Boot microservices"]
             direction TB
-
-            Traefik["<b>traefik</b><br/>Traefik · API gateway<br/>:80 web · :8080 dashboard<br/><i>host: 80, 8080</i>"]
-
-            Frontend["<b>frontend</b><br/>NGINX + React build<br/>:80"]
-
-            subgraph Apps["Spring Boot microservices (Java 21)"]
-                direction LR
-                Auth["<b>auth-service</b><br/>AuthMS<br/>:8083<br/><i>host: 8083</i>"]
-                User["<b>user-service</b><br/>UserMS<br/>:8081"]
-                Device["<b>device-service</b><br/>DeviceMS<br/>:8082"]
-                Monitoring["<b>monitoring-service</b><br/>MonitoringMS<br/>:8084"]
-                WS["<b>websocket-service</b><br/>WebSocketMS<br/>:8085"]
-            end
-
-            subgraph DBs["PostgreSQL 16"]
-                direction LR
-                AuthDB[("<b>auth-db</b><br/>authdb · :5432<br/><i>host: 5435</i>")]
-                UserDB[("<b>user-db</b><br/>userdb · :5432<br/><i>host: 5434</i>")]
-                DeviceDB[("<b>device-db</b><br/>devicedb · :5432<br/><i>host: 5433</i>")]
-                MonDB[("<b>monitoring-db</b><br/>monitoringdb · :5432<br/><i>host: 5436</i>")]
-            end
-
-            Rabbit{{"<b>rabbitmq</b><br/>RabbitMQ 3.12<br/>:5672 AMQP · :15672 UI<br/><i>host: 5672, 15672</i>"}}
-
-            Sim["<b>device-simulator</b><br/>Python 3.11"]
+            Auth["<b>auth-service</b><br/>:8083"]
+            User["<b>user-service</b><br/>:8081"]
+            Device["<b>device-service</b><br/>:8082"]
+            Monitoring["<b>monitoring-service</b><br/>:8084"]
+            WS["<b>websocket-service</b><br/>:8085"]
         end
+
+        subgraph dbs["PostgreSQL 16 · :5432"]
+            direction TB
+            AuthDB[("auth-db")]
+            UserDB[("user-db")]
+            DeviceDB[("device-db")]
+            MonDB[("monitoring-db")]
+        end
+
+        Rabbit{{"<b>rabbitmq</b><br/>AMQP :5672<br/>UI :15672"}}
+        Sim["<b>device-simulator</b><br/>Python"]
     end
 
-    Browser -- "HTTP :80<br/>REST + WebSocket" --> Traefik
+    Browser --> Traefik
+    Traefik -->|"/"| Frontend
+    Traefik -->|"/api/auth"| Auth
+    Traefik -->|"/api/users"| User
+    Traefik -->|"/api/devices"| Device
+    Traefik -->|"/api/monitoring"| Monitoring
+    Traefik -->|"/ws"| WS
 
-    Traefik -- "/" --> Frontend
-    Traefik -- "/api/auth" --> Auth
-    Traefik -- "/api/users" --> User
-    Traefik -- "/api/devices<br/>/api/user-devices" --> Device
-    Traefik -- "/api/monitoring" --> Monitoring
-    Traefik -- "/ws" --> WS
-    Traefik -. "ForwardAuth<br/>GET /auth/validate" .-> Auth
-    Frontend -. "/api/ → traefik:80" .-> Traefik
+    Auth --- AuthDB
+    User --- UserDB
+    Device --- DeviceDB
+    Monitoring --- MonDB
 
-    Auth -- JDBC --> AuthDB
-    User -- JDBC --> UserDB
-    Device -- JDBC --> DeviceDB
-    Monitoring -- JDBC --> MonDB
+    Auth -.-> Rabbit
+    User <-.-> Rabbit
+    Device <-.-> Rabbit
+    Monitoring <-.-> Rabbit
+    Rabbit -.-> WS
+    Sim -.-> Rabbit
 
-    Sim -- "AMQP :5672<br/>readings" --> Rabbit
-    Auth & User & Device -- "AMQP<br/>sync events" --> Rabbit
-    Rabbit -- "AMQP" --> User & Device & Monitoring
-    Monitoring -- "AMQP<br/>overconsumption" --> Rabbit
-    Rabbit -- "AMQP<br/>alerts" --> WS
+    classDef gateway fill:#fff4e6,stroke:#e8590c,color:#1a1a1a
+    classDef web fill:#e6fcf5,stroke:#0ca678,color:#1a1a1a
+    classDef svc fill:#e7f5ff,stroke:#1c7ed6,color:#1a1a1a
+    classDef db fill:#ebfbee,stroke:#2f9e44,color:#1a1a1a
+    classDef mq fill:#f3f0ff,stroke:#7048e8,color:#1a1a1a
+    classDef client fill:#f8f9fa,stroke:#495057,color:#1a1a1a
+
+    class Browser client
+    class Traefik gateway
+    class Frontend web
+    class Auth,User,Device,Monitoring,WS svc
+    class AuthDB,UserDB,DeviceDB,MonDB db
+    class Rabbit,Sim mq
+
+    linkStyle 0,1,2,3,4,5,6 stroke:#e8590c,stroke-width:2px
+    linkStyle 7,8,9,10 stroke:#2f9e44,stroke-width:2px
+    linkStyle 11,12,13,14,15,16 stroke:#7048e8,stroke-width:1.5px
 ```
 
+**Legend:** orange = HTTP through Traefik · green = JDBC to the service's own database · dashed purple = AMQP messages through RabbitMQ.
+
+Traefik also checks every protected `/api` request with AuthMS (`GET /auth/validate`, ForwardAuth) before forwarding it, and `/api/devices` covers `/api/user-devices` too.
+Ports published on the host are listed in [Services, ports and URLs](#services-ports-and-urls).
 Named Docker volumes keep data between restarts: one for each database (`ems_user_data`, `ems_device_data`, `ems_auth_data`, `ems_monitoring_data`) and `ems_rabbitmq_data` for the broker.
 
 ### Components
